@@ -14,7 +14,7 @@ Python source so the relevant code can be cited in the printed homework report.
 
 成果页已整理为静态网页，可直接在线查看：
 
-https://whitneylcj.github.io/GeoSys/
+https://changjianliu.cn/GeoSys/
 
 ## Run Environment
 
