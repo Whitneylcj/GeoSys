@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>北京大学《高级地理信息系统》课程作业 | 刘昌健</title>
+    <meta
+      name="description"
+      content="北京大学《高级地理信息系统》课程作业：基于离散点的格网模型、TIN 模型、等值线与拓扑建模。"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div class="hero-inner">
+        <p class="eyebrow">北京大学《高级地理信息系统》课程作业</p>
+        <h1>基于离散点的格网模型、TIN 模型、等值线与拓扑建模</h1>
+        <p class="hero-subtitle">
+          从 43 个离散高程点出发，实现规则格网插值、双线性加密、凸包 TIN、折线与光滑等值线、拓扑面追踪、多边形填充和拓扑关系表输出。
+        </p>
+        <div class="hero-meta">
+          <span>学生：刘昌健</span>
+          <span>学号：2501210195</span>
+          <span>日期：2026 年 7 月</span>
+          <span><a href="https://github.com/Whitneylcj/GeoSys">GitHub 源码仓库</a></span>
+        </div>
+      </div>
+    </header>
+
+    <nav class="topnav" aria-label="页面导航">
+      <a href="#overview">完成情况</a>
+      <a href="#data">数据范围</a>
+      <a href="#system">系统设计</a>
+      <a href="#grid">格网模型</a>
+      <a href="#tin-contours">TIN 与等值线</a>
+      <a href="#topology">拓扑建模</a>
+      <a href="#validation">验证结果</a>
+      <a href="#downloads">表格下载</a>
+    </nav>
+
+    <main>
+      <section id="overview">
+        <h2>作业要求理解与完成情况</h2>
+        <p class="section-lead">
+          本作业将“模型生成”和“制图交互”分离：算法模块负责产生可验证的数据结构，GUI 模块负责参数输入、图层显示和查询。下面按课程题目要求对应列出完成情况。
+        </p>
+        <table class="status-table">
+          <thead>
+            <tr>
+              <th>题目要求</th>
+              <th>程序实现方式</th>
+              <th>对应成果</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>距离平方倒数法和按方位加权平均法自动生成规则格网；支持格网显示与格网交点查询。</td>
+              <td>输入 nx、ny 后生成规则格网；支持 IDW 与 directional 两种插值；鼠标选择纵横格网线后弹出交点属性。</td>
+              <td>图 3–图 6，src/interpolation.py，src/grid.py，src/app.py</td>
+            </tr>
+            <tr>
+              <td>基于已有格网输入单个基本网格 x、y 等分数以加密格网。</td>
+              <td>densify_grid() 在原格网单元内部执行双线性插值，不重新访问原始点，原格网结点值保持不变。</td>
+              <td>图 5，src/grid.py</td>
+            </tr>
+            <tr>
+              <td>自动生成凸包的 TIN 模型。</td>
+              <td>Andrew monotone chain 生成凸包；Bowyer-Watson 增量算法生成 Delaunay TIN，并删除超级三角形。</td>
+              <td>图 7、图 8，src/tin.py</td>
+            </tr>
+            <tr>
+              <td>基于格网和 TIN 自动生成折线与光滑等值线，格网光滑线不能相交。</td>
+              <td>格网采用 Marching Squares，TIN 逐三角形切割；光滑采用 Chaikin 算法；格网光滑后执行相交检测与回退。</td>
+              <td>图 9–图 12，src/contours.py，src/smoothing.py</td>
+            </tr>
+            <tr>
+              <td>建立结点、中间点、弧段、多边形拓扑结构，自动填色，查询面积边长，输出拓扑关系表。</td>
+              <td>统一线段化、求交切分、结点吸附、弧段建立、半边追踪面；输出 nodes、midpoints、arcs、polygons 文本表。</td>
+              <td>图 13–图 15，outputs/tables</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="data">
+        <h2>数据与坐标预处理</h2>
+        <p class="section-lead">
+          原始 X、Y 坐标量级较大，程序读取后统一转换为局部数学坐标：x = X − X_min，y = Y − Y_min。所有核心算法在 y 向上的数学坐标系下运行，只有屏幕绘图时才反转 y 轴。
+        </p>
+        <div class="stats-grid">
+          <div class="stat"><strong>43</strong><span>离散高程点</span></div>
+          <div class="stat"><strong>3850.55</strong><span>局部坐标宽度</span></div>
+          <div class="stat"><strong>3268.65</strong><span>局部坐标高度</span></div>
+          <div class="stat"><strong>-542.920 ～ -10.696</strong><span>z 值范围</span></div>
+        </div>
+        <figure class="wide-figure">
+          <img src="assets/report_figures/report_fig_01.png" alt="原始离散点与制图区域外包矩形" />
+          <figcaption>图 1 原始离散点与制图区域外包矩形</figcaption>
+        </figure>
+      </section>
+
+      <section id="system">
+        <h2>系统总体设计</h2>
+        <p class="section-lead">
+          程序采用“数据模型—几何算法—制图渲染—GUI 交互—结果导出”的分层结构。格网和 TIN 两条建模分支分别生成等值线，其中格网等值线再与外包矩形、中线、对角线共同进入拓扑构建模块。
+        </p>
+        <div class="module-grid">
+          <div class="module"><h3>数据层</h3><p>读取 raw_points.csv，完成局部坐标变换和外包矩形计算。</p></div>
+          <div class="module"><h3>格网层</h3><p>IDW、方位加权插值和双线性加密生成 GridModel。</p></div>
+          <div class="module"><h3>TIN 层</h3><p>凸包、Delaunay 三角网和三角形邻接关系。</p></div>
+          <div class="module"><h3>等值线层</h3><p>Marching Squares、TIN 边切割、线段拼接和 Chaikin 光滑。</p></div>
+          <div class="module"><h3>拓扑层</h3><p>求交、切分、吸附、弧段、中间点和半边追踪多边形。</p></div>
+          <div class="module"><h3>输出层</h3><p>Canvas 绘制、图像保存、拓扑表输出和鼠标查询。</p></div>
+        </div>
+        <figure class="wide-figure">
+          <img src="assets/report_figures/report_fig_02.png" alt="程序主界面" />
+          <figcaption>图 2 程序主界面：左侧控制区、右侧绘图区和状态栏</figcaption>
+        </figure>
+      </section>
+
+      <section id="grid">
+        <h2>格网模型生成与加密</h2>
+        <p class="section-lead">
+          格网区域采用数据点外包矩形。用户输入 x、y 方向等分数后，程序生成 (nx+1)×(ny+1) 个格网结点，并对每个结点插值得到 z 值。
+        </p>
+        <div class="algorithm-grid">
+          <div class="algorithm"><h3>距离平方倒数法</h3><p>以 1/d² 为权重；若待插值点与原始点重合，则直接返回原始 z 值。</p></div>
+          <div class="algorithm"><h3>按方位加权平均法</h3><p>将待插值点周围平面划分为 8 个方向扇区，各扇区先做 IDW，再对非空扇区等权平均。</p></div>
+          <div class="algorithm"><h3>双线性加密</h3><p>在已有格网单元内部用四角点 z 值计算新结点，不重新对原始点插值。</p></div>
+        </div>
+        <div class="figure-grid">
+          <figure class="figure-card">
+            <img src="assets/figures/paper_fig_03_grid_idw.png" alt="距离平方倒数法生成的规则格网模型" />
+            <figcaption>图 3 距离平方倒数法生成的规则格网模型<span>单元用 z 值色带显示，红点为原始高程点。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/figures/paper_fig_04_grid_directional.png" alt="按方位加权平均法生成的规则格网模型" />
+            <figcaption>图 4 按方位加权平均法生成的规则格网模型<span>与 IDW 使用相同格网几何，但插值面不同。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/figures/paper_fig_05_densified_grid.png" alt="双线性加密格网结果" />
+            <figcaption>图 5 基于已有格网的双线性加密结果<span>加密后网格更密，原始格网结点值保持一致。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/figures/paper_fig_06_grid_query_dialog.png" alt="格网交点属性查询对话框" />
+            <figcaption>图 6 格网交点属性查询对话框<span>显示 Grid index、局部坐标、原始坐标、插值 z 值和插值方法。</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="tin-contours">
+        <h2>凸包、TIN 与等值线</h2>
+        <p class="section-lead">
+          TIN 模型先通过 Andrew monotone chain 算法生成凸包，再通过 Bowyer-Watson 增量算法构造 Delaunay 三角网。格网等值线使用 Marching Squares，TIN 等值线逐三角形切割，随后拼接为长折线并按需光滑。
+        </p>
+        <div class="figure-grid">
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_07.png" alt="原始点凸包" />
+            <figcaption>图 7 原始点凸包<span>凸包点逆时针排列，面积为正。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_08.png" alt="凸包内部的 TIN 三角网" />
+            <figcaption>图 8 凸包内部的 TIN 三角网<span>43 个点、9 个凸包点生成 75 个三角形。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_09.png" alt="格网折线等值线" />
+            <figcaption>图 9 基于格网模型生成的折线等值线<span>Marching Squares 逐单元生成局部线段并拼接。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_10.png" alt="TIN 折线等值线" />
+            <figcaption>图 10 基于 TIN 模型生成的折线等值线<span>每个三角形最多产生一条等值线段。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_11.png" alt="格网光滑等值线" />
+            <figcaption>图 11 基于格网模型生成的光滑等值线<span>Chaikin 光滑后执行相交检测与回退。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_12.png" alt="TIN 光滑等值线" />
+            <figcaption>图 12 基于 TIN 模型生成的光滑等值线<span>题目允许 TIN 光滑线不处理相交。</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="topology">
+        <h2>拓扑数据结构、多边形生成与查询</h2>
+        <p class="section-lead">
+          拓扑输入线集由格网等值线、外包矩形四边、x/y 二等分线和两条对角线组成。程序将所有折线拆为线段，求交切分后吸附结点，建立弧段和中间点，再通过半边结构追踪多边形。
+        </p>
+        <p class="code-note">
+          多边形面积采用鞋带公式，周长为边界弧段长度之和。鼠标查询时，程序对所有 PolygonFace 做点在多边形内判断，并返回包含点击点的最小面。
+        </p>
+        <div class="figure-grid">
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_13.png" alt="拓扑弧段、等值线与辅助线叠加" />
+            <figcaption>图 13 拓扑弧段、等值线与辅助线叠加<span>包含等值线、矩形边、中线和对角线。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/report_figures/report_fig_14.png" alt="多边形自动填色结果" />
+            <figcaption>图 14 多边形自动填色结果<span>不同 PolygonFace 自动分配填充色。</span></figcaption>
+          </figure>
+          <figure class="figure-card">
+            <img src="assets/figures/paper_fig_15_polygon_query_schematic.png" alt="多边形查询示意图" />
+            <figcaption>图 15 多边形查询示意图<span>显示 Polygon ID、面积、周长和边界弧段序列。</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="validation">
+        <h2>程序验证与完成工作量</h2>
+        <p class="section-lead">
+          提交版本通过脚本和单元测试验证。smoke_test.py 检查原始数据读取和外包矩形范围；pytest 覆盖基础几何、格网加密、TIN、等值线和拓扑辅助线构面的关键行为。
+        </p>
+        <div class="validation-grid">
+          <div class="validation"><strong>7 passed</strong><span>pytest 单元测试全部通过。</span></div>
+          <div class="validation"><strong>75</strong><span>TIN 三角形数，满足 2n−2−h = 2×43−2−9。</span></div>
+          <div class="validation"><strong>23 / 12</strong><span>格网等值线 23 条，TIN 等值线 12 条。</span></div>
+          <div class="validation"><strong>832 / 885 / 61</strong><span>拓扑结点、弧段、多边形数量。</span></div>
+          <div class="validation"><strong>8 面调试</strong><span>矩形、中线、两条对角线生成 8 个内部三角形面。</span></div>
+          <div class="validation"><strong>4 张表</strong><span>nodes、midpoints、arcs、polygons 全部输出。</span></div>
+        </div>
+      </section>
+
+      <section id="downloads" class="downloads">
+        <h2>拓扑表与源程序</h2>
+        <p class="section-lead">
+          完整拓扑关系表随电子版提交，也可以直接在本页面下载查看。桌面 GUI 程序仍需从源码仓库克隆后本地运行。
+        </p>
+        <div class="download-grid">
+          <a class="download" href="assets/tables/nodes.txt"><strong>nodes.txt</strong><p>NodeID、局部坐标、原始坐标和 incident arcs。</p></a>
+          <a class="download" href="assets/tables/midpoints.txt"><strong>midpoints.txt</strong><p>每条 Arc 的几何中间点记录。</p></a>
+          <a class="download" href="assets/tables/arcs.txt"><strong>arcs.txt</strong><p>起终点、左右多边形、长度、来源类型和 level。</p></a>
+          <a class="download" href="assets/tables/polygons.txt"><strong>polygons.txt</strong><p>PolygonID、面积、周长和带方向 ArcSequence。</p></a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>
+        北京大学《高级地理信息系统》课程作业 · 刘昌健 ·
+        <a href="https://github.com/Whitneylcj/GeoSys">GitHub 源码仓库</a>
+      </p>
+    </footer>
+  </body>
+</html>

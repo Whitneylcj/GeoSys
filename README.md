@@ -10,6 +10,12 @@ Peking University Advanced Geographic Information Systems course assignment.
 The implementation intentionally keeps the core spatial algorithms in readable
 Python source so the relevant code can be cited in the printed homework report.
 
+## GitHub Pages Result Site
+
+成果页已整理为静态网页，可直接在线查看：
+
+https://whitneylcj.github.io/GeoSys/
+
 ## Run Environment
 
 - Python 3.10+
